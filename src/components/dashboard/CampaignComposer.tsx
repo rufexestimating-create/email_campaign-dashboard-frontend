@@ -1126,7 +1126,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
             })()}
           </div>
 
-          {(!abEnabled || abMode !== "multi") && (
+          {!abEnabled && (
             <div className="template-strip">
               {templates.map((t, i) => (
                 <button
@@ -1146,19 +1146,19 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
             </div>
           )}
 
-          {(!abEnabled || abMode !== "multi") && (
+          {!abEnabled && (
             <div className="stack" style={{ gap: "1rem" }}>
               {versionFields("A")}
             </div>
           )}
-          {abEnabled && abMode === "multi" && (
+          {abEnabled && (
             <div className="alert alert-info" style={{ marginTop: "0.5rem" }}>
               <Shuffle size={18} />
-              <div><strong>A/B rotation is on.</strong> Fill in your message variants in Step 4 below.</div>
+              <div><strong>A/B testing is on.</strong> Write your messages in Step 4 below.</div>
             </div>
           )}
 
-          {(!abEnabled || abMode !== "multi") && (
+          {!abEnabled && (
             <div style={{ marginTop: "1rem" }}>
               {templateName === null ? (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemplateName(name || a.subject)} disabled={!a.subject || !a.body}>
@@ -1257,6 +1257,12 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
 
               {abMode === "two" ? (
                 <>
+                  <div className="version-block">
+                    <strong style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <span className="version-tag version-a">A</span> Version A
+                    </strong>
+                    {versionFields("A")}
+                  </div>
                   <div className="field">
                     <span className="field-label">How to split your list</span>
                     <div className="split-bar" aria-hidden="true">
