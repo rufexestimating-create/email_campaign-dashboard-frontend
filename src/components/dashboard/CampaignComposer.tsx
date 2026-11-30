@@ -991,63 +991,6 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
             </div>
           </div>
 
-          <div className="template-strip">
-            {templates.map((t, i) => (
-              <button
-                key={t.id ?? `starter-${i}`}
-                type="button"
-                aria-pressed={selectedTemplate === t.name}
-                className={`template-pick ${selectedTemplate === t.name ? "selected" : ""}`}
-                onClick={() => pickTemplate(t)}
-              >
-                <div className="name">
-                  {t.builtin ? <Sparkles size={13} /> : <Save size={13} />}
-                  <span className="truncate">{t.name}</span>
-                </div>
-                <div className="subj truncate">{humanizeTags(t.subject)}</div>
-              </button>
-            ))}
-          </div>
-
-          {(!abEnabled || abMode !== "multi") && (
-            <div className="stack" style={{ gap: "1rem" }}>
-              {versionFields("A")}
-            </div>
-          )}
-          {abEnabled && abMode === "multi" && (
-            <div className="alert alert-info" style={{ marginTop: "0.5rem" }}>
-              <Shuffle size={18} />
-              <div><strong>A/B rotation is on.</strong> Fill in your message variants in Step 4 below.</div>
-            </div>
-          )}
-
-          <div style={{ marginTop: "1rem" }}>
-            {templateName === null ? (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemplateName(name || a.subject)} disabled={!a.subject || !a.body}>
-                <Save size={14} /> Save as a template
-              </button>
-            ) : (
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <input
-                  className="input"
-                  style={{ flex: "1 1 220px" }}
-                  autoFocus
-                  aria-label="Template name"
-                  placeholder="Template name"
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && saveTemplate()}
-                />
-                <button type="button" className="btn btn-primary btn-sm" onClick={saveTemplate} disabled={!templateName.trim()}>
-                  Save template
-                </button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemplateName(null)}>
-                  Cancel
-                </button>
-              </div>
-            )}
-          </div>
-
           <div className="personal-mode">
             <span className="field-label">Who gets what</span>
             <div className="segmented" role="group" aria-label="Who gets what">
@@ -1182,6 +1125,68 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               );
             })()}
           </div>
+
+          {(!abEnabled || abMode !== "multi") && (
+            <div className="template-strip">
+              {templates.map((t, i) => (
+                <button
+                  key={t.id ?? `starter-${i}`}
+                  type="button"
+                  aria-pressed={selectedTemplate === t.name}
+                  className={`template-pick ${selectedTemplate === t.name ? "selected" : ""}`}
+                  onClick={() => pickTemplate(t)}
+                >
+                  <div className="name">
+                    {t.builtin ? <Sparkles size={13} /> : <Save size={13} />}
+                    <span className="truncate">{t.name}</span>
+                  </div>
+                  <div className="subj truncate">{humanizeTags(t.subject)}</div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(!abEnabled || abMode !== "multi") && (
+            <div className="stack" style={{ gap: "1rem" }}>
+              {versionFields("A")}
+            </div>
+          )}
+          {abEnabled && abMode === "multi" && (
+            <div className="alert alert-info" style={{ marginTop: "0.5rem" }}>
+              <Shuffle size={18} />
+              <div><strong>A/B rotation is on.</strong> Fill in your message variants in Step 4 below.</div>
+            </div>
+          )}
+
+          {(!abEnabled || abMode !== "multi") && (
+            <div style={{ marginTop: "1rem" }}>
+              {templateName === null ? (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemplateName(name || a.subject)} disabled={!a.subject || !a.body}>
+                  <Save size={14} /> Save as a template
+                </button>
+              ) : (
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <input
+                    className="input"
+                    style={{ flex: "1 1 220px" }}
+                    autoFocus
+                    aria-label="Template name"
+                    placeholder="Template name"
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && saveTemplate()}
+                  />
+                  <button type="button" className="btn btn-primary btn-sm" onClick={saveTemplate} disabled={!templateName.trim()}>
+                    Save template
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemplateName(null)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="step-continue">
             <button type="button" className="btn btn-primary" onClick={() => goToStep(4)}>
               {abEnabled && abMode === "multi" ? "Fill in your message variants" : "Continue to A/B Testing & Rotation"} <ArrowRight size={15} />
