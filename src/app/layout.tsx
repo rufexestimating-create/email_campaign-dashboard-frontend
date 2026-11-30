@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Outfit, Unbounded } from "next/font/google";
 import { THEME_INIT_SCRIPT } from "@/lib/theme-script";
 import { BRAND_NAME, PRODUCT_NAME } from "@/lib/brand";
+import { Preloader, MotionLayer } from "@/components/motion";
 import "./globals.css";
 
 // CADTRI brand fonts: Outfit for text, Unbounded for display headings.
@@ -25,7 +26,11 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <Preloader />
+        <MotionLayer />
+        {children}
+      </body>
     </html>
   );
 }

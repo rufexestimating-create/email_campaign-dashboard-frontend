@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -14,12 +15,15 @@ import {
   FlaskConical,
   Gauge,
   Info,
+  Layers,
   Pencil,
+  Plus,
   Repeat,
   RotateCcw,
   Save,
   Send,
   ShieldCheck,
+  Shuffle,
   Sparkles,
   Upload,
   UserPlus,
@@ -95,16 +99,23 @@ interface Content {
   body: string;
 }
 
+interface MessageVariantItem {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+}
+
 const prettyKey = (key: string) =>
   ({ first_name: "First name", name: "Full name", email: "Email" })[key] ??
   key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 const STEPS = [
-  { n: 1, title: "Name" },
-  { n: 2, title: "Recipients" },
-  { n: 3, title: "Message" },
-  { n: 4, title: "Two versions", optional: true },
-  { n: 5, title: "Schedule" },
+  { n: 1, title: "Name", subtitle: "Name it" },
+  { n: 2, title: "Recipients", subtitle: "Add people" },
+  { n: 3, title: "Message", subtitle: "Write email" },
+  { n: 4, title: "Two versions", subtitle: "A/B test", optional: true },
+  { n: 5, title: "Schedule", subtitle: "When to send" },
 ] as const;
 
 const scrollToStep = (n: number) => {
@@ -118,6 +129,12 @@ const todayIso = () => {
 };
 
 export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate, initialDraft, onTemplateSaved, onCreated, onOpenGuide, onDirtyChange, spamEnabled }: Props) {
+  // Smoothly scroll to a section when clicking the top stepper or sidebar checklist
+  const goToStep = (n: number) => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
+
   // Details
   const [name, setName] = useState("");
   const [senderName, setSenderName] = useState("");
@@ -142,6 +159,9 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
   );
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(initialTemplate?.name ?? null);
   const [abEnabled, setAbEnabled] = useState(false);
+  const [abMode, setAbMode] = useState<"two" | "multi">("multi");
+  const [multiVariants, setMultiVariants] = useState<MessageVariantItem[]>([]);
+  const [previewVariantIdx, setPreviewVariantIdx] = useState(0);
   const [b, setB] = useState<Content>({ subject: "", body: "" });
   const [split, setSplit] = useState(50);
   const [templateName, setTemplateName] = useState<string | null>(null);
@@ -440,10 +460,16 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
   const validate = (asDraft: boolean): string | null => {
     if (!name.trim()) return "Give your campaign a name so you can find it later.";
     if (!recipients.length) return "Add at least one person to send to. Paste email addresses or upload a spreadsheet.";
-    if (!everyoneOwn && !a.subject.trim()) return "Add a subject line.";
-    if (!everyoneOwn && !a.body.trim()) return "Write the message for your email.";
-    if (abEnabled && (!b.subject.trim() || !b.body.trim())) return "You're testing two versions, so version B needs a subject and message too.";
-    if (abEnabled && recipients.length < 2) return "Testing two versions needs at least 2 recipients.";
+    const usingMultiPool = abEnabled && abMode === "multi";
+    if (!everyoneOwn && !usingMultiPool && !a.subject.trim()) return "Add a subject line.";
+    if (!everyoneOwn && !usingMultiPool && !a.body.trim()) return "Write the message for your email.";
+    if (abEnabled && abMode === "two" && (!b.subject.trim() || !b.body.trim())) return "You're testing two versions, so version B needs a subject and message too.";
+    if (abEnabled && abMode === "multi" && multiVariants.length < 2) return "Add at least 2 message variants for auto-rotation testing (or switch to simple 2 versions).";
+    if (abEnabled && abMode === "multi") {
+      const emptyVar = multiVariants.find((mv) => !mv.subject.trim() || !mv.body.trim());
+      if (emptyVar) return `Variant "${emptyVar.name || emptyVar.id}" needs both a subject and a message.`;
+    }
+    if (abEnabled && recipients.length < 2) return "Testing message rotation needs at least 2 recipients.";
     if (personal) {
       const blank = recipients.find((r) => own[keyOf(r)] && (!own[keyOf(r)].subject.trim() || !own[keyOf(r)].body.trim()));
       if (blank) return `The email for ${blank.name || blank.email} needs a subject and a message. Fill them in, or click "Use the main email".`;
@@ -467,10 +493,16 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
           from_email: senderName.trim() && defaultFrom ? fromDisplay : null,
           reply_to: replyTo.trim() || null,
           content_type: contentType,
-          // With an own email for everyone, the main email may be empty: the first person's stands in for it
-          subject: a.subject.trim() ? a.subject : firstOwn?.subject ?? a.subject,
-          body: a.body.trim() ? a.body : firstOwn?.body ?? a.body,
-          ab_test: { enabled: abEnabled, subject_b: b.subject, body_b: b.body, split },
+          // With an own email for everyone or multi-variant pool, the main email may be empty: the first item stands in for it
+          subject: a.subject.trim() ? a.subject : firstOwn?.subject ?? (abEnabled && abMode === "multi" ? multiVariants[0]?.subject : undefined) ?? a.subject,
+          body: a.body.trim() ? a.body : firstOwn?.body ?? (abEnabled && abMode === "multi" ? multiVariants[0]?.body : undefined) ?? a.body,
+          ab_test: {
+            enabled: abEnabled,
+            subject_b: abMode === "two" ? b.subject : multiVariants[1]?.subject || b.subject,
+            body_b: abMode === "two" ? b.body : multiVariants[1]?.body || b.body,
+            split,
+            variants: abMode === "multi" ? multiVariants.map((v, i) => ({ id: `V${i + 1}`, name: v.name, subject: v.subject, body: v.body })) : []
+          },
           recipients: recipients.map((r) => {
             const mine = personal ? own[keyOf(r)] : undefined;
             return mine ? { ...r, subject: mine.subject, body: mine.body } : r;
@@ -514,15 +546,22 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
     setPrecheck((p) => ({ ...p, open: true, loading: true, error: null }));
     const va = over.content?.A ?? a;
     const vb = over.content?.B ?? b;
+    const multiFirst = abEnabled && abMode === "multi" ? multiVariants[0] : undefined;
     try {
       const res = await apiFetch("/campaign/preflight", {
         method: "POST",
         body: JSON.stringify({
           from_email: fromDisplay.includes("@") ? fromDisplay : null,
-          subject: va.subject,
-          body: va.body,
+          subject: va.subject.trim() ? va.subject : multiFirst?.subject ?? va.subject,
+          body: va.body.trim() ? va.body : multiFirst?.body ?? va.body,
           content_type: contentType,
-          ab_test: { enabled: abEnabled, subject_b: vb.subject, body_b: vb.body, split },
+          ab_test: {
+            enabled: abEnabled,
+            subject_b: abMode === "two" ? vb.subject : multiVariants[1]?.subject || vb.subject,
+            body_b: abMode === "two" ? vb.body : multiVariants[1]?.body || vb.body,
+            split,
+            variants: abMode === "multi" ? multiVariants.map((v, i) => ({ id: `V${i + 1}`, name: v.name, subject: v.subject, body: v.body })) : []
+          },
           recipients: over.emails ?? recipients.map((r) => r.email),
           schedule: {
             type: over.schedule?.type ?? scheduleType,
@@ -579,7 +618,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
         override_reason: overrideReason,
         outcome,
       }),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const submit = (asDraft: boolean) => {
@@ -660,11 +699,16 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
   };
 
   // Progress through the five steps (UI UX Pro Max: show progress for multi-step processes)
+  const multiReady =
+    abEnabled &&
+    abMode === "multi" &&
+    multiVariants.length >= 2 &&
+    multiVariants.every((mv) => mv.subject.trim() && mv.body.trim());
   const stepDone: Record<number, boolean> = {
     1: !!name.trim(),
     2: recipients.length > 0,
-    3: !!(a.subject.trim() && a.body.trim()) || everyoneOwn,
-    4: abEnabled && !!(b.subject.trim() && b.body.trim()),
+    3: !!(a.subject.trim() && a.body.trim()) || everyoneOwn || multiReady,
+    4: abEnabled && (abMode === "multi" ? multiReady : !!(b.subject.trim() && b.body.trim())),
     5:
       scheduleType === "now" ||
       (scheduleType === "once" && !!sendAtIso) ||
@@ -673,6 +717,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
   const required = STEPS.filter((s) => !("optional" in s) || abEnabled).map((s) => s.n);
   const requiredDone = required.filter((n) => stepDone[n]).length;
   const nextStep = STEPS.find((s) => required.includes(s.n) && !stepDone[s.n]);
+
   const stepBadge = (n: number) => (
     <span className={`step-num ${stepDone[n] ? "done" : ""}`} aria-hidden="true">
       {stepDone[n] ? <Check size={14} strokeWidth={3} /> : n}
@@ -712,7 +757,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                   type="button"
                   className={`stepper-step ${stepDone[s.n] ? "done" : ""} ${nextStep?.n === s.n ? "current" : ""}`}
                   aria-current={nextStep?.n === s.n ? "step" : undefined}
-                  onClick={() => scrollToStep(s.n)}
+                  onClick={() => goToStep(s.n)}
                 >
                   <span className="stepper-dot">{stepDone[s.n] ? <Check size={13} strokeWidth={3} /> : s.n}</span>
                   <span className="stepper-label">
@@ -769,6 +814,11 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               </label>
             </div>
           </details>
+          <div className="step-continue">
+            <button type="button" className="btn btn-primary" onClick={() => goToStep(2)}>
+              Continue to Recipients <ArrowRight size={15} />
+            </button>
+          </div>
         </section>
 
         {/* 2. Recipients */}
@@ -781,31 +831,21 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
           </div>
           <div className="grid-2">
             <label className="field">
-              <span className="field-label">Paste email addresses</span>
+              <span className="field-label" style={{ textAlign: "center" }}>Paste email addresses</span>
               <textarea
                 className="input textarea"
-                rows={7}
                 placeholder={"jane@company.com\nJohn Smith <john@company.com>\nann@shop.com, bob@studio.com"}
                 value={pasted}
                 onChange={(e) => setPasted(e.target.value)}
+                style={{ flex: 1, minHeight: "160px" }}
               />
               <span className="field-hint">One per line, or separated by commas.</span>
             </label>
 
             <div className="field">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", flexWrap: "wrap" }}>
-                <span className="field-label">Upload a spreadsheet (CSV)</span>
-                <span style={{ display: "flex", gap: "0.8rem", flexWrap: "wrap" }}>
-                  <button type="button" className="link-btn" style={{ fontSize: "0.82rem" }} onClick={() => downloadSample(false)}>
-                    <Download size={13} style={{ verticalAlign: "-2px" }} /> Sample file
-                  </button>
-                  <button type="button" className="link-btn" style={{ fontSize: "0.82rem" }} onClick={() => downloadSample(true)}>
-                    <Download size={13} style={{ verticalAlign: "-2px" }} /> Sample: different email for each person
-                  </button>
-                </span>
-              </div>
+              <span className="field-label" style={{ textAlign: "center" }}>Upload a spreadsheet (CSV)</span>
               {csv ? (
-                <div className="file-chip">
+                <div className="file-chip" style={{ flex: 1 }}>
                   <span className="file-chip-icon"><FileSpreadsheet size={20} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="truncate" style={{ fontWeight: 700 }}>{csv.fileName}</div>
@@ -836,6 +876,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                     const file = e.dataTransfer.files[0];
                     if (file) loadCsv(file);
                   }}
+                  style={{ flex: 1 }}
                 >
                   <span className="drop-zone-icon"><Upload size={20} /></span>
                   <div><strong>Drop your file here</strong> or click to browse</div>
@@ -844,6 +885,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                   </span>
                 </div>
               )}
+              {!csv && <span className="field-hint" aria-hidden="true" style={{ visibility: "hidden" }}>Spacer</span>}
               <input
                 ref={fileInput}
                 type="file"
@@ -862,6 +904,15 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                 </span>
               )}
             </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.65rem" }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => downloadSample(false)}>
+              <Download size={14} /> Sample file
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => downloadSample(true)}>
+              <Download size={14} /> Sample: different email for each person
+            </button>
           </div>
 
           <div className="add-person">
@@ -916,6 +967,11 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               {recipients.length > 12 && <span className="recipient-chip">+{recipients.length - 12} more</span>}
             </div>
           )}
+          <div className="step-continue">
+            <button type="button" className="btn btn-primary" onClick={() => goToStep(3)}>
+              Continue to Message <ArrowRight size={15} />
+            </button>
+          </div>
         </section>
 
         {/* 3. Content */}
@@ -1101,23 +1157,43 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               );
             })()}
           </div>
+          <div className="step-continue">
+            <button type="button" className="btn btn-primary" onClick={() => goToStep(4)}>
+              Continue to A/B Testing & Rotation <ArrowRight size={15} />
+            </button>
+          </div>
         </section>
 
-        {/* 4. A/B test */}
+        {/* 4. A/B test & Multi-Message Rotation */}
         <section className="card step-card" id="step-4">
           <div className="card-head" style={{ marginBottom: abEnabled ? "1.2rem" : 0 }}>
             <div>
               <h2 className="card-title">
-                {stepBadge(4)} Test two versions <span className="pill tone-violet no-dot">Optional</span>
+                {stepBadge(4)} A/B Testing & Message Rotation <span className="pill tone-violet no-dot">Optional</span>
               </h2>
               <p className="card-sub">
                 {personal
                   ? "Not available while each person gets their own email."
-                  : "Send a second version to part of your list and see which one people open more."}
+                  : "Rotate multiple messages (20–30 variants) randomly to boost open rates and find winning pitches."}
               </p>
             </div>
             <label className="switch">
-              <input type="checkbox" aria-label="Test two versions" checked={abEnabled} disabled={personal} onChange={(e) => setAbEnabled(e.target.checked)} />
+              <input
+                type="checkbox"
+                aria-label="Enable testing or rotation"
+                checked={abEnabled}
+                disabled={personal}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setAbEnabled(on);
+                  if (on && multiVariants.length === 0) {
+                    setMultiVariants([
+                      { id: "V1", name: "Message 1 (Default)", subject: a.subject, body: a.body },
+                      { id: "V2", name: "Message 2", subject: b.subject || a.subject, body: b.body || a.body },
+                    ]);
+                  }
+                }}
+              />
               <span className="switch-track" />
               {abEnabled ? "On" : "Off"}
             </label>
@@ -1125,37 +1201,222 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
 
           {abEnabled && (
             <div className="stack" style={{ gap: "1.1rem" }}>
-              <div className="field">
-                <span className="field-label">How to split your list</span>
-                <div className="split-bar" aria-hidden="true">
-                  <div className="a" style={{ width: `${split}%` }}>A · {split}%{recipients.length > 0 && ` · ${aCount}`}</div>
-                  <div className="b" style={{ width: `${100 - split}%` }}>B · {100 - split}%{recipients.length > 0 && ` · ${bCount}`}</div>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  step={5}
-                  value={split}
-                  onChange={(e) => setSplit(Number(e.target.value))}
-                  className="range"
-                  aria-label="Share of people who get version A"
-                />
-                <span className="field-hint">People are picked at random for each version.</span>
-              </div>
-              <div className="version-block">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                  <strong style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <span className="version-tag version-b">B</span> Version B
-                  </strong>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setB({ ...a })}>
-                    <Copy size={14} /> Start from version A
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                <span className="field-label" style={{ marginBottom: 0, marginRight: "0.5rem" }}>Testing Style:</span>
+                <div className="segmented" role="group" aria-label="Testing Mode">
+                  <button
+                    type="button"
+                    className={abMode === "multi" ? "active" : ""}
+                    onClick={() => {
+                      setAbMode("multi");
+                      if (multiVariants.length === 0) {
+                        setMultiVariants([
+                          { id: "V1", name: "Message 1", subject: a.subject, body: a.body },
+                          { id: "V2", name: "Message 2", subject: b.subject || a.subject, body: b.body || a.body },
+                        ]);
+                      }
+                    }}
+                  >
+                    Auto-Rotate (20–30+ Messages)
+                  </button>
+                  <button type="button" className={abMode === "two" ? "active" : ""} onClick={() => setAbMode("two")}>
+                    Simple 2 Versions (A / B)
                   </button>
                 </div>
-                {versionFields("B")}
               </div>
+
+              {abMode === "two" ? (
+                <>
+                  <div className="field">
+                    <span className="field-label">How to split your list</span>
+                    <div className="split-bar" aria-hidden="true">
+                      <div className="a" style={{ width: `${split}%` }}>A · {split}%{recipients.length > 0 && ` · ${aCount}`}</div>
+                      <div className="b" style={{ width: `${100 - split}%` }}>B · {100 - split}%{recipients.length > 0 && ` · ${bCount}`}</div>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      step={5}
+                      value={split}
+                      onChange={(e) => setSplit(Number(e.target.value))}
+                      className="range"
+                      aria-label="Share of people who get version A"
+                    />
+                    <span className="field-hint">People are picked at random for each version.</span>
+                  </div>
+                  <div className="version-block">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <strong style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <span className="version-tag version-b">B</span> Version B
+                      </strong>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setB({ ...a })}>
+                        <Copy size={14} /> Start from version A
+                      </button>
+                    </div>
+                    {versionFields("B")}
+                  </div>
+                </>
+              ) : (
+                <div className="stack" style={{ gap: "1.25rem" }}>
+                  {/* Visual Left (Emails) <-> Center (Engine) <-> Right (Messages) Flow */}
+                  <div className="rotation-flow-grid">
+                    <div className="rotation-flow-card">
+                      <div className="title-row">
+                        <Users size={16} color="var(--primary)" />
+                        <span>Recipients (Emails)</span>
+                      </div>
+                      <div className="count-val">
+                        {recipients.length > 0 ? recipients.length.toLocaleString() : "0"}
+                      </div>
+                      <div className="desc">
+                        {recipients.length > 0
+                          ? `${recipients.length === 1 ? "Contact" : "Contacts"} loaded and ready`
+                          : "Upload CSV or paste emails in Step 2"}
+                      </div>
+                    </div>
+
+                    <div className="rotation-flow-mid">
+                      <div className="rotation-flow-icon" title="Auto-Rotation Engine">
+                        <Shuffle size={20} />
+                      </div>
+                      <span>Auto-Rotates</span>
+                      <small style={{ fontSize: "0.7rem", color: "var(--text-3)", fontWeight: 600 }}>1 Variant Per Person</small>
+                    </div>
+
+                    <div className="rotation-flow-card">
+                      <div className="title-row">
+                        <Layers size={16} color="var(--primary)" />
+                        <span>Message Pool</span>
+                      </div>
+                      <div className="count-val">
+                        {multiVariants.length} Variants
+                      </div>
+                      <div className="desc">
+                        Auto-rotates with individual open & reply tracking
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", padding: "0.85rem 1.1rem", background: "var(--surface-2)", borderRadius: 12, border: "1px solid var(--border)" }}>
+                    <div>
+                      <strong style={{ fontSize: "0.92rem", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                        <Sparkles size={16} color="var(--primary)" /> Dynamic Multi-Message Rotation ({multiVariants.length} Variants)
+                      </strong>
+                      <p className="field-hint" style={{ marginTop: 2 }}>
+                        {recipients.length > 0
+                          ? `All ${recipients.length.toLocaleString()} recipients will automatically receive one of these ${multiVariants.length} messages evenly.`
+                          : `Each recipient will receive one of these ${multiVariants.length} messages. Add 20–30 variants to test different pitches!`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        const nextNum = multiVariants.length + 1;
+                        setMultiVariants([
+                          ...multiVariants,
+                          { id: `V${nextNum}`, name: `Variant ${nextNum}`, subject: a.subject, body: a.body },
+                        ]);
+                      }}
+                      disabled={multiVariants.length >= 50}
+                    >
+                      <Plus size={15} /> Add Message Variant ({multiVariants.length}/50)
+                    </button>
+                  </div>
+
+                  <div className="stack" style={{ gap: "1rem" }}>
+                    {multiVariants.map((mv, idx) => (
+                      <div key={mv.id || idx} className="variant-card">
+                        <div className="variant-card-head">
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                            <span className="variant-badge-pill">
+                              {mv.id || `V${idx + 1}`}
+                            </span>
+                            <input
+                              className="input"
+                              style={{ width: "200px", height: "30px", fontSize: "0.84rem", fontWeight: 650, padding: "2px 8px" }}
+                              value={mv.name || `Variant ${idx + 1}`}
+                              placeholder={`Variant ${idx + 1}`}
+                              onChange={(e) => {
+                                const copy = [...multiVariants];
+                                copy[idx] = { ...copy[idx], name: e.target.value };
+                                setMultiVariants(copy);
+                              }}
+                            />
+                            {idx === 0 && <span className="pill tone-neutral no-dot" style={{ fontSize: "0.72rem" }}>Main Baseline</span>}
+                          </div>
+                          <div style={{ display: "flex", gap: "0.4rem" }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs"
+                              title="Clone from Message 1"
+                              onClick={() => {
+                                const copy = [...multiVariants];
+                                copy[idx] = { ...copy[idx], subject: a.subject, body: a.body };
+                                setMultiVariants(copy);
+                              }}
+                            >
+                              <Copy size={13} /> Copy from Main
+                            </button>
+                            {multiVariants.length > 2 && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs"
+                                style={{ color: "var(--danger)" }}
+                                title="Remove variant"
+                                onClick={() => {
+                                  setMultiVariants(multiVariants.filter((_, i) => i !== idx));
+                                }}
+                              >
+                                <X size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="stack" style={{ gap: "0.6rem" }}>
+                          <label className="field" style={{ margin: 0 }}>
+                            <span className="field-label" style={{ fontSize: "0.78rem" }}>Variant Subject Line</span>
+                            <input
+                              className="input"
+                              placeholder={`Subject for variant ${idx + 1}...`}
+                              value={mv.subject}
+                              maxLength={255}
+                              onChange={(e) => {
+                                const copy = [...multiVariants];
+                                copy[idx] = { ...copy[idx], subject: e.target.value };
+                                setMultiVariants(copy);
+                              }}
+                            />
+                          </label>
+                          <label className="field" style={{ margin: 0 }}>
+                            <span className="field-label" style={{ fontSize: "0.78rem" }}>Variant Message Body</span>
+                            <textarea
+                              className={`input textarea ${contentType === "html" ? "mono" : ""}`}
+                              rows={4}
+                              placeholder={`Email body for variant ${idx + 1}...`}
+                              value={mv.body}
+                              onChange={(e) => {
+                                const copy = [...multiVariants];
+                                copy[idx] = { ...copy[idx], body: e.target.value };
+                                setMultiVariants(copy);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
+          <div className="step-continue">
+            <button type="button" className="btn btn-primary" onClick={() => goToStep(5)}>
+              Continue to Schedule & Send <ArrowRight size={15} />
+            </button>
+          </div>
         </section>
 
         {/* 5. Schedule */}
@@ -1289,7 +1550,40 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               </p>
             </div>
           </div>
-          {(abEnabled ? (["A", "B"] as const) : (["A"] as const)).map((v) => {
+          {abEnabled && abMode === "multi" && multiVariants.length > 0 && (
+            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+              {multiVariants.map((mv, idx) => (
+                <button
+                  key={mv.id || idx}
+                  type="button"
+                  className={`btn btn-xs ${previewVariantIdx === idx ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setPreviewVariantIdx(idx)}
+                  style={{ fontSize: "0.74rem", padding: "2px 8px" }}
+                >
+                  {mv.id || `V${idx + 1}`}
+                </button>
+              ))}
+            </div>
+          )}
+          {abEnabled && abMode === "multi" ? (() => {
+            const mv = multiVariants[previewVariantIdx] ?? multiVariants[0] ?? { subject: a.subject, body: a.body };
+            const subject = renderPreview(mv.subject, previewRecipient);
+            const body = renderPreview(mv.body, previewRecipient);
+            return (
+              <div className="email-preview">
+                <div className="email-head">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.2rem" }}>
+                    <span className="version-tag" style={{ background: "var(--ink)", color: "#fff" }}>{mv.id || `V${previewVariantIdx + 1}`}</span>
+                    <span style={{ fontSize: "0.72rem", color: "var(--text-3)", fontWeight: 600 }}>{mv.name || `Variant ${previewVariantIdx + 1}`}</span>
+                  </div>
+                  <div className="row"><span>From</span><span>{fromDisplay}</span></div>
+                  <div className="row"><span>To</span><span>{previewRecipient?.email ?? "—"}</span></div>
+                  <div className="email-subject">{subject || <span className="muted">Variant subject line</span>}</div>
+                </div>
+                <div className="email-body">{body || <span className="muted">Variant message will appear here.</span>}</div>
+              </div>
+            );
+          })() : (abEnabled ? (["A", "B"] as const) : (["A"] as const)).map((v) => {
             const content = v === "A" ? previewA : b;
             const subject = renderPreview(content.subject, previewRecipient);
             const body = renderPreview(content.body, previewRecipient);
@@ -1353,7 +1647,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                 {
                   ok: stepDone[3],
                   label: "Subject and message",
-                  value: !stepDone[3] ? "Missing" : personal ? `Written · ${editedCount} with their own` : "Written",
+                  value: !stepDone[3] ? "Missing" : (abEnabled && abMode === "multi" && multiVariants.length >= 2) ? `${multiVariants.length} variants ready` : personal ? `Written · ${editedCount} with their own` : "Written",
                   step: 3,
                 },
                 spamEnabled && {
@@ -1363,7 +1657,12 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                   value: spamWorst ? `${spamWorst.score}/100 · ${spamWorst.label}` : "Checked as you write",
                   step: 3,
                 },
-                { ok: !abEnabled || stepDone[4], label: "Two-version test", value: abEnabled ? `${split}% / ${100 - split}%` : "Off", step: 4 },
+                {
+                  ok: !abEnabled || stepDone[4],
+                  label: abMode === "multi" ? "Message rotation" : "Two-version test",
+                  value: !abEnabled ? "Off" : abMode === "multi" ? `${multiVariants.length} variants rotating` : `${split}% / ${100 - split}%`,
+                  step: 4
+                },
                 { ok: stepDone[5], label: "When", value: scheduleSummary, step: 5 },
                 scheduleType !== "recurring" && {
                   ok: true,
@@ -1376,13 +1675,14 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
               ].filter(Boolean) as { ok: boolean; warn?: boolean; label: string; value: string; step: number }[]
             ).map((row) => (
               <li key={row.label} className={row.warn ? "warn" : row.ok ? "ok" : ""}>
-                <span className="checklist-icon" aria-hidden="true">
-                  {row.warn ? <AlertTriangle size={16} /> : row.ok ? <CheckCircle2 size={16} /> : <Circle size={16} />}
-                </span>
-                <button type="button" className="checklist-label" onClick={() => scrollToStep(row.step)}>
-                  {row.label}
+                <button type="button" className="checklist-row" onClick={() => goToStep(row.step)} title={`Go to ${row.label}`}>
+                  <span className="checklist-icon" aria-hidden="true">
+                    {row.warn ? <AlertTriangle size={16} /> : row.ok ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+                  </span>
+                  <span className="checklist-label">{row.label}</span>
+                  <strong className="truncate" title={row.value}>{row.value}</strong>
+                  <ArrowRight className="checklist-go" size={14} aria-hidden="true" />
                 </button>
-                <strong className="truncate" title={row.value}>{row.value}</strong>
               </li>
             ))}
           </ul>

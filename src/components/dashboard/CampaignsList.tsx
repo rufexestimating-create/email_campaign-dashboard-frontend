@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -193,12 +193,28 @@ function resultSummary(s: VariantStats): string {
 }
 
 function Results({ c }: { c: Campaign }) {
-  const versions: Variant[] = c.ab_enabled ? ["A", "B"] : ["A"];
+  const versions: Variant[] = c.ab_enabled
+    ? Object.keys(c.variant_stats).length > 0
+      ? Object.keys(c.variant_stats).sort()
+      : ["A", "B"]
+    : ["A"];
   const stats = (v: Variant) => c.variant_stats[v] ?? EMPTY;
-  const hasEngagement = versions.some((v) => stats(v).opened > 0 || stats(v).clicked > 0);
-  const score = (s: VariantStats) => pct(s.opened, s.sent) * 1000 + pct(s.clicked, s.sent);
-  const winner =
-    c.ab_enabled && hasEngagement && score(stats("A")) !== score(stats("B")) ? (score(stats("A")) > score(stats("B")) ? "A" : "B") : null;
+  const hasEngagement = versions.some((v) => stats(v).opened > 0 || stats(v).clicked > 0 || (stats(v).replied ?? 0) > 0);
+  const score = (s: VariantStats) => (s.replied ? s.replied * 5000 : 0) + pct(s.opened, s.sent) * 1000 + pct(s.clicked, s.sent);
+  
+  // Find top performer among variants
+  let topVariant: Variant | null = null;
+  let topScore = -1;
+  if (c.ab_enabled && hasEngagement) {
+    for (const v of versions) {
+      const sc = score(stats(v));
+      if (sc > topScore) {
+        topScore = sc;
+        topVariant = v;
+      }
+    }
+  }
+  const winner = topScore > 0 ? topVariant : null;
 
   return (
     <>
@@ -228,7 +244,12 @@ function Results({ c }: { c: Campaign }) {
                   <span className={`verdict verdict--${vd.tone}`}>{vd.label}</span>
                   <p className="result-sentence">{resultSummary(s)}</p>
                   <div className="result-subject">
-                    <span>Subject</span> “{humanizeTags((v === "A" ? c.subject_a : c.subject_b) ?? "")}”
+                    <span>Subject</span>{" \""}{humanizeTags(
+                      v === "A" ? c.subject_a :
+                      c.variants?.length
+                        ? (c.variants.find((vt) => vt.id === v)?.subject ?? c.subject_b ?? "")
+                        : (c.subject_b ?? "")
+                    )}{"\""}
                   </div>
                 </div>
               </div>
@@ -236,6 +257,9 @@ function Results({ c }: { c: Campaign }) {
                 <ResultTile icon={<CircleCheck size={16} />} label="Delivered" count={s.delivered} total={s.sent} tone="success" hint="reached the inbox" />
                 <ResultTile icon={<MailOpen size={16} />} label="Opened" count={s.opened} total={s.sent} tone="primary" hint="opened the email" />
                 <ResultTile icon={<MousePointerClick size={16} />} label="Clicked" count={s.clicked} total={s.sent} tone="violet" hint="clicked a link" />
+                {s.replied !== undefined && s.replied > 0 && (
+                  <ResultTile icon={<MailOpen size={16} />} label="Replied" count={s.replied} total={s.sent} tone="primary" hint="replied to email" />
+                )}
                 <ResultTile icon={<TriangleAlert size={16} />} label="Bounced" count={s.bounced} total={s.sent} tone="danger" hint="couldn't be delivered" />
               </div>
               {s.failed > 0 && (
@@ -387,7 +411,7 @@ function CampaignCard({ c, onChanged, confirm }: { c: Campaign; onChanged: Notif
             <div className="campaign-meta">
               <span>{whenLabel(c)}</span>
               <span className="sep">•</span>
-              <span className="truncate" style={{ maxWidth: 360 }} title={humanizeTags(c.subject_a)}>“{humanizeTags(c.subject_a)}”</span>
+              <span className="truncate" style={{ maxWidth: 360 }} title={humanizeTags(c.subject_a)}>"{humanizeTags(c.subject_a)}"</span>
             </div>
           </div>
         </div>

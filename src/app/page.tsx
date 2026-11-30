@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -429,13 +429,23 @@ export default function CampaignDashboardPage() {
         <div className="page-head">
           <div>
             <div className="page-eyebrow">
-              {now ? new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : " "}
+              <span className="page-section-num">[{((["campaigns","leads","warmup","templates","activity","knowledge","insights"].indexOf(activeTab)+1).toString().padStart(2,"0"))}]</span>
+              {now ? new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : " "}
             </div>
             <h1 className="page-title">
-              {activeTab === "campaigns" && firstName ? `Welcome back, ${firstName}` : PAGES[activeTab].title}
+              {activeTab === "campaigns" && firstName ? ("Good day, " + firstName + ".") : PAGES[activeTab].title}
             </h1>
             <p className="page-sub">{PAGES[activeTab].sub}</p>
           </div>
+          {activeTab === "campaigns" && stats && (
+            <div className="page-hero-stat">
+              <div className="page-hero-num">{emailsSent.toLocaleString()}</div>
+              <div className="page-hero-hint">emails sent</div>
+              <button className="page-hero-link" onClick={() => goTo("activity")}>
+                View history <ArrowRight size={13} />
+              </button>
+            </div>
+          )}
         </div>
 
         {problem && (
@@ -463,103 +473,108 @@ export default function CampaignDashboardPage() {
                 onOpenLeads={() => goTo("leads")}
               />
             )}
-            <section className="stats stats--hero" aria-label="Summary">
-              {/* Campaigns: dark feature card with a breakdown of every campaign's status */}
-              <div className="stat stat--feature">
-                <div className="stat-top">
-                  Campaigns
-                  <span className="stat-icon"><Megaphone size={17} /></span>
-                </div>
-                <div className="stat-value">{campaigns.length}</div>
-                <div className="mix-bar" aria-hidden="true">
-                  {statusMix.map((m) => (
-                    <span key={m.status} className={`mix-${m.status}`} style={{ flex: m.count }} />
-                  ))}
-                </div>
-                <div className="mix-legend">
-                  {statusMix.length ? (
-                    statusMix.map((m) => (
-                      <span key={m.status}><i className={`mix-${m.status}`} />{m.count} {STATUS_LABELS[m.status].toLowerCase()}</span>
-                    ))
+            <ul className="kpi-grid" aria-label="Summary">
+              {/* Campaigns tile */}
+              <li>
+                <button type="button" className="kpi kpi2 kpi--primary" onClick={() => goTo("campaigns")}>
+                  <span className="kpi-top">
+                    <span className="kpi-label">Campaigns</span>
+                    <span className="kpi-icon"><Megaphone size={18} /></span>
+                  </span>
+                  <strong className="kpi-value">{campaigns.length}</strong>
+                  <div className="mix-bar" aria-hidden="true">
+                    {statusMix.map((m) => (
+                      <span key={m.status} className={`mix-${m.status}`} style={{ flex: m.count }} />
+                    ))}
+                  </div>
+                  <span className="kpi-note">
+                    {statusMix.length
+                      ? statusMix.map((m) => `${m.count} ${STATUS_LABELS[m.status].toLowerCase()}`).join(" · ")
+                      : "No campaigns yet"}
+                  </span>
+                </button>
+              </li>
+
+              {/* Emails sent tile */}
+              <li>
+                <button type="button" className="kpi kpi2 kpi--violet" onClick={() => goTo("activity")}>
+                  <span className="kpi-top">
+                    <span className="kpi-label">Emails sent</span>
+                    <span className="kpi-icon"><Send size={18} /></span>
+                  </span>
+                  <strong className="kpi-value">{stats ? emailsSent.toLocaleString() : "—"}</strong>
+                  <div
+                    className="spark"
+                    role="img"
+                    aria-label={week ? `Emails sent each day, last 7 days: ${week.days.map((d) => d.count).join(", ")}` : "Emails sent each day"}
+                  >
+                    {week?.days.map((d, i) => (
+                      <div key={i} className={i === week.days.length - 1 ? "today" : ""} title={`${d.count} sent`}>
+                        <i style={{ transform: `scaleY(${Math.max(d.count / week.max, 0.09)})` }} />
+                        <span>{d.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <span className="kpi-note">{week?.today ? `${week.today} sent today` : "Last 7 days"}</span>
+                </button>
+              </li>
+
+              {/* Success rate tile */}
+              <li>
+                <button type="button" className="kpi kpi2 kpi--success" onClick={() => goTo("activity")}>
+                  <span className="kpi-top">
+                    <span className="kpi-label">Success rate</span>
+                    <span className="kpi-icon"><MailCheck size={18} /></span>
+                  </span>
+                  <span className="stat-row">
+                    <strong className="kpi-value">{stats && stats.total_emails ? `${stats.success_rate}%` : "—"}</strong>
+                    <MiniRing value={stats?.total_emails ? stats.success_rate : 0} />
+                  </span>
+                  <span className="kpi-note">
+                    {stats?.total_emails
+                      ? stats.failed_count
+                        ? `${stats.failed_count} of ${stats.total_emails.toLocaleString()} failed`
+                        : `All ${stats.total_emails.toLocaleString()} delivered`
+                      : "Nothing sent yet"}
+                  </span>
+                </button>
+              </li>
+
+              {/* Next send tile */}
+              <li>
+                <button type="button" className="kpi kpi2 kpi--warning" onClick={() => startCampaign()}>
+                  <span className="kpi-top">
+                    <span className="kpi-label">Next send</span>
+                    <span className="kpi-icon"><CalendarClock size={18} /></span>
+                  </span>
+                  {upcoming[0]?.next_run_at ? (
+                    <>
+                      <div className="next-send">
+                        <div className="cal" aria-hidden="true">
+                          <span>{new Date(upcoming[0].next_run_at).toLocaleDateString(undefined, { month: "short" })}</span>
+                          <strong>{new Date(upcoming[0].next_run_at).getDate()}</strong>
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="next-when">{formatDateTime(upcoming[0].next_run_at)}</div>
+                          <div className="truncate next-name">{upcoming[0].name}</div>
+                        </div>
+                      </div>
+                      <span className="kpi-note">{now ? timeUntil(upcoming[0].next_run_at, now) : ""}</span>
+                    </>
                   ) : (
-                    <span>No campaigns yet</span>
+                    <>
+                      <strong className="kpi-value">—</strong>
+                      <span className="kpi-note">Nothing scheduled yet</span>
+                    </>
                   )}
-                </div>
-              </div>
-
-              {/* Emails sent: total plus a 7-day bar chart */}
-              <div className="stat stat--info">
-                <div className="stat-top">
-                  Emails sent
-                  <span className="stat-icon"><Send size={17} /></span>
-                </div>
-                <div className="stat-value">{stats ? emailsSent.toLocaleString() : "—"}</div>
-                <div
-                  className="spark"
-                  role="img"
-                  aria-label={week ? `Emails sent each day, last 7 days: ${week.days.map((d) => d.count).join(", ")}` : "Emails sent each day"}
-                >
-                  {week?.days.map((d, i) => (
-                    <div key={i} className={i === week.days.length - 1 ? "today" : ""} title={`${d.count} sent`}>
-                      <i style={{ transform: `scaleY(${Math.max(d.count / week.max, 0.09)})` }} />
-                      <span>{d.label}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="stat-foot">{week?.today ? `${week.today} sent today` : "Last 7 days"}</div>
-              </div>
-
-              {/* Success rate: ring chart */}
-              <div className="stat stat--success">
-                <div className="stat-top">
-                  Success rate
-                  <span className="stat-icon"><MailCheck size={17} /></span>
-                </div>
-                <div className="stat-row">
-                  <div className="stat-value">{stats && stats.total_emails ? `${stats.success_rate}%` : "—"}</div>
-                  <MiniRing value={stats?.total_emails ? stats.success_rate : 0} />
-                </div>
-                <div className="stat-foot">
-                  {stats?.total_emails
-                    ? stats.failed_count
-                      ? `${stats.failed_count} of ${stats.total_emails.toLocaleString()} couldn't be sent`
-                      : `All ${stats.total_emails.toLocaleString()} emails went out`
-                    : "Nothing sent yet"}
-                </div>
-              </div>
-
-              {/* Next send: calendar tile, or a shortcut to schedule one */}
-              <div className="stat stat--violet">
-                <div className="stat-top">
-                  Next send
-                  <span className="stat-icon"><CalendarClock size={17} /></span>
-                </div>
-                {upcoming[0]?.next_run_at ? (
-                  <div className="next-send">
-                    <div className="cal" aria-hidden="true">
-                      <span>{new Date(upcoming[0].next_run_at).toLocaleDateString(undefined, { month: "short" })}</span>
-                      <strong>{new Date(upcoming[0].next_run_at).getDate()}</strong>
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="next-when">{formatDateTime(upcoming[0].next_run_at)}</div>
-                      <div className="truncate next-name">{upcoming[0].name}</div>
-                      {now && <div className="field-hint">{timeUntil(upcoming[0].next_run_at, now)}</div>}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="next-empty">
-                    <p>Nothing scheduled yet</p>
-                    <button className="act" onClick={() => startCampaign()}>
-                      <CalendarClock size={15} /> Schedule an email
-                    </button>
-                  </div>
-                )}
-              </div>
-            </section>
+                </button>
+              </li>
+            </ul>
             <div className="dash-grid">
               <div className="dash-main">
                 <div className="dash-section-head">
-                  <h2>Your campaigns</h2>
+                  <span className="sp-eyebrow"><b>[02]</b> Your campaigns</span>
+                  <h2>Recent campaigns</h2>
                   <span className="field-hint">Click &ldquo;View results&rdquo; on any campaign to see who opened it.</span>
                 </div>
                 {loaded ? (
@@ -660,6 +675,7 @@ export default function CampaignDashboardPage() {
             } : undefined}
           />
         )}
+
         {activeTab === "warmup" && <MailboxesPage notify={(msg, isError) => notify(msg, isError)} confirm={setConfirmRequest} />}
         {activeTab === "insights" && SHOW_INSIGHTS && (
           <InsightsPage

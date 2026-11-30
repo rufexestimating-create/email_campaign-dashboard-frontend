@@ -1,6 +1,13 @@
 export type CampaignStatus = "draft" | "scheduled" | "sending" | "sent" | "paused" | "failed";
 export type ContentType = "text" | "html";
-export type Variant = "A" | "B";
+export type Variant = string;
+
+export interface MessageVariant {
+  id?: string;
+  name?: string;
+  subject: string;
+  body: string;
+}
 
 export interface VariantStats {
   total: number;
@@ -10,6 +17,7 @@ export interface VariantStats {
   delivered: number;
   opened: number;
   clicked: number;
+  replied?: number;
   bounced: number;
 }
 
@@ -32,6 +40,7 @@ export interface Campaign {
   last_error: string | null;
   created_at: string;
   variant_stats: Partial<Record<Variant, VariantStats>>;
+  variants?: MessageVariant[];
   /** Automated follow-ups: how many steps, and follow-up emails by status (null if they couldn't be loaded) */
   follow_ups?: FollowUpCounts | null;
   send_speed?: SendSpeed;
