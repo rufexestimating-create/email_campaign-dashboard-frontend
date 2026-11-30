@@ -1009,9 +1009,17 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
             ))}
           </div>
 
-          <div className="stack" style={{ gap: "1rem" }}>
-            {versionFields("A")}
-          </div>
+          {(!abEnabled || abMode !== "multi") && (
+            <div className="stack" style={{ gap: "1rem" }}>
+              {versionFields("A")}
+            </div>
+          )}
+          {abEnabled && abMode === "multi" && (
+            <div className="alert alert-info" style={{ marginTop: "0.5rem" }}>
+              <Shuffle size={18} />
+              <div><strong>A/B rotation is on.</strong> Fill in your message variants in Step 4 below.</div>
+            </div>
+          )}
 
           <div style={{ marginTop: "1rem" }}>
             {templateName === null ? (
@@ -1043,7 +1051,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
           <div className="personal-mode">
             <span className="field-label">Who gets what</span>
             <div className="segmented" role="group" aria-label="Who gets what">
-              <button type="button" aria-pressed={!personal} className={!personal ? "active" : ""} onClick={() => setPersonal(false)}>
+              <button type="button" aria-pressed={!personal && !abEnabled} className={!personal && !abEnabled ? "active" : ""} onClick={() => { setPersonal(false); setAbEnabled(false); }}>
                 Same email for everyone
               </button>
               <button type="button" aria-pressed={personal} className={personal ? "active" : ""}
@@ -1054,8 +1062,25 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                 }}>
                 A different email for each person
               </button>
+              <button type="button" aria-pressed={abEnabled && !personal} className={abEnabled && !personal ? "active" : ""}
+                onClick={() => {
+                  setPersonal(false);
+                  setAbEnabled(true);
+                  setAbMode("multi");
+                  if (multiVariants.length === 0) {
+                    setMultiVariants([
+                      { id: "V1", name: "Message 1", subject: a.subject, body: a.body },
+                      { id: "V2", name: "Message 2", subject: "", body: "" },
+                    ]);
+                  }
+                  setTimeout(() => scrollToStep(4), 100);
+                }}>
+                A/B Test — rotate messages
+              </button>
             </div>
-            {!personal ? (
+            {abEnabled && abMode === "multi" ? (
+              <span className="field-hint">Each person gets one of your message variants, picked at random. Set them up in Step 4 below.</span>
+            ) : !personal ? (
               <span className="field-hint">Everyone gets the email above, with their own name filled in.</span>
             ) : recipients.length === 0 ? (
               <p className="field-hint">Add people in step 2 first. Then click each person here to write their own email.</p>
@@ -1159,7 +1184,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
           </div>
           <div className="step-continue">
             <button type="button" className="btn btn-primary" onClick={() => goToStep(4)}>
-              Continue to A/B Testing & Rotation <ArrowRight size={15} />
+              {abEnabled && abMode === "multi" ? "Fill in your message variants" : "Continue to A/B Testing & Rotation"} <ArrowRight size={15} />
             </button>
           </div>
         </section>
