@@ -1002,6 +1002,7 @@ export function CampaignComposer({ templates, defaultFrom, mode, initialTemplate
                   setPersonal(true);
                   setAbEnabled(false);
                   if (!focus && recipients[0]) setFocus(keyOf(recipients[0]));
+                  if (!csv) fileInput.current?.click();
                 }}>
                 A different email for each person
               </button>
